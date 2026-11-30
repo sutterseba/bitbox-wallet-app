@@ -204,6 +204,8 @@ jobs:
         with:
           # Take Go version to install from go.mod.
           go-version-file: 'go.mod'
+      - name: Test native updater
+        run: go test -mod=vendor ./backend/appupdate/...
       - name: Install Node.js
         uses: actions/setup-node@v6
         with:
