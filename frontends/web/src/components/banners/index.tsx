@@ -25,7 +25,7 @@ export const GlobalBanners = ({
     <>
       <AttestationWarnings devices={devices} />
       <Testing />
-      <Update />
+      <Update showDismissedNativeUpdate={pathname === '/settings/about' || pathname === '/settings/about/'} />
       <FirmwareUpdateBanner devices={devices} />
       <Banner msgKey="bitbox01" />
       <Banner msgKey="bitbox02" />
