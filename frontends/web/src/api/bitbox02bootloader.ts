@@ -48,6 +48,7 @@ type TInfo = {
 
 type TBootloaderErrorResponse = {
   success: false;
+  errorCode?: 'updateInProgress';
   errorMessage?: string;
 };
 

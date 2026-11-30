@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/bitbox"
+	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/device"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/util/errp"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
@@ -271,5 +272,9 @@ func (handlers *Handlers) postBootloaderUpgradeFirmwareHandler(_ *http.Request) 
 	if err != nil {
 		return nil, err
 	}
-	return nil, handlers.bitbox.BootloaderUpgradeFirmware(binary)
+	err = handlers.bitbox.BootloaderUpgradeFirmware(binary)
+	if err == device.ErrUpdateInProgress {
+		return map[string]interface{}{"success": false, "errorCode": device.ErrUpdateInProgress}, nil
+	}
+	return nil, err
 }

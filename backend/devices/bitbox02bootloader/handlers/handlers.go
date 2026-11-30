@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/bitbox02bootloader"
+	"github.com/BitBoxSwiss/bitbox-wallet-app/util/errp"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 )
@@ -60,12 +61,16 @@ func (handlers *Handlers) Uninit() {
 }
 
 type bootloaderResponse struct {
-	Success      bool   `json:"success"`
-	ErrorMessage string `json:"errorMessage,omitempty"`
+	Success      bool           `json:"success"`
+	ErrorCode    errp.ErrorCode `json:"errorCode,omitempty"`
+	ErrorMessage string         `json:"errorMessage,omitempty"`
 }
 
 func (handlers *Handlers) errorResponse(err error) bootloaderResponse {
 	handlers.log.WithError(err).Error("BitBox02 bootloader request failed")
+	if code, ok := errp.Cause(err).(errp.ErrorCode); ok {
+		return bootloaderResponse{ErrorCode: code}
+	}
 	return bootloaderResponse{Success: false, ErrorMessage: err.Error()}
 }
 

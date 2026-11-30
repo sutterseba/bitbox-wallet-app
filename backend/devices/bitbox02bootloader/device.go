@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"sync"
 
+	devicepkg "github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/device"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/device/event"
 	keystoreInterface "github.com/BitBoxSwiss/bitbox-wallet-app/backend/keystore"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/util/errp"
@@ -29,6 +30,8 @@ type Device struct {
 	deviceID          string
 	bootloaderVersion *semver.SemVer
 
+	firmwareUpgradeLock *sync.RWMutex
+
 	operationLock                     sync.RWMutex
 	operationErased                   bool
 	operationTargetFirmwareVersion    string
@@ -45,6 +48,7 @@ func NewDevice(
 	version *semver.SemVer,
 	product bitbox02common.Product,
 	communication bootloader.Communication,
+	firmwareUpgradeLock *sync.RWMutex,
 ) *Device {
 	log := logging.Get().
 		WithGroup("device").
@@ -56,6 +60,8 @@ func NewDevice(
 		deviceID:          deviceID,
 		bootloaderVersion: version,
 		log:               log,
+
+		firmwareUpgradeLock: firmwareUpgradeLock,
 	}
 	device.Device = *bootloader.NewDevice(
 		version,
@@ -197,6 +203,10 @@ func (device *Device) nextFirmware() (*firmwareInfo, error) {
 // upgrade was an intermdiate upgrade, booting/running it once is required beforehand, so the device
 // is booted in that case.
 func (device *Device) UpgradeFirmware() error {
+	if !device.firmwareUpgradeLock.TryRLock() {
+		return devicepkg.ErrUpdateInProgress
+	}
+	defer device.firmwareUpgradeLock.RUnlock()
 	product := device.Device.Product()
 
 	firmwareBootRequired, err := device.firmwareBootRequired()

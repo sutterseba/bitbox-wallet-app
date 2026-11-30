@@ -7,9 +7,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
+	devicepkg "github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/device"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/util/observable"
 	"github.com/BitBoxSwiss/bitbox02-api-go/api/bootloader"
 	"github.com/BitBoxSwiss/bitbox02-api-go/api/common"
@@ -67,7 +69,7 @@ func TestLatestFirmwareInfo(t *testing.T) {
 					hash[0] ^= 0xFF
 				}
 				communication := mockBootloaderCommunication(firmware.monotonicVersion, hash)
-				device := NewDevice("deviceID", semver.NewSemVer(1, 2, 3), product, &communication)
+				device := NewDevice("deviceID", semver.NewSemVer(1, 2, 3), product, &communication, new(sync.RWMutex))
 				info, err := device.Info()
 				require.NoError(t, err)
 				require.False(t, info.Erased)
@@ -77,8 +79,8 @@ func TestLatestFirmwareInfo(t *testing.T) {
 	}
 }
 
-// The app uploads and boots each required intermediate before continuing, reporting the version
-// being installed throughout each upload so consecutive upgrades can be distinguished in the UI.
+// The app uploads and boots each required intermediate, reporting the version throughout.
+// Manual and automatic writes block app restarts and allow other devices to continue upgrading.
 func TestFirmwareUpgradeSequence(t *testing.T) {
 	for product := range bundledFirmwares {
 		for _, step := range []struct {
@@ -100,6 +102,7 @@ func TestFirmwareUpgradeSequence(t *testing.T) {
 				continue // The legacy intermediate is only bundled for the original BitBox02.
 			}
 			t.Run(string(product)+"/"+step.name, func(t *testing.T) {
+				var upgradeLock sync.RWMutex
 				communication := mockBootloaderCommunication(step.version, nil)
 				query := communication.query
 				var written []byte
@@ -110,6 +113,14 @@ func TestFirmwareUpgradeSequence(t *testing.T) {
 					case 'e':
 						chunks = int(msg[1])
 					case 'w':
+						if upgradeLock.TryLock() {
+							upgradeLock.Unlock()
+							return nil, errors.New("app restart allowed during firmware write")
+						}
+						if !upgradeLock.TryRLock() {
+							return nil, errors.New("firmware write blocked another device's upgrade")
+						}
+						upgradeLock.RUnlock()
 						if int(msg[1])*4096 != len(written) {
 							return nil, errors.New("unexpected chunk number")
 						}
@@ -126,7 +137,7 @@ func TestFirmwareUpgradeSequence(t *testing.T) {
 					rebooted <- msg
 					return nil
 				}
-				device := NewDevice("deviceID", step.bootloader, product, &communication)
+				device := NewDevice("deviceID", step.bootloader, product, &communication, &upgradeLock)
 				require.Empty(t, device.Status().TargetFirmwareVersion)
 				var reportedVersions []string
 				unobserve := device.Observe(func(event observable.Event) {
@@ -138,6 +149,9 @@ func TestFirmwareUpgradeSequence(t *testing.T) {
 				defer unobserve()
 				require.NoError(t, device.Init(false))
 				if !step.autoContinue {
+					upgradeLock.Lock()
+					require.ErrorIs(t, device.UpgradeFirmware(), devicepkg.ErrUpdateInProgress)
+					upgradeLock.Unlock()
 					require.NoError(t, device.UpgradeFirmware())
 				}
 				select {
@@ -194,6 +208,7 @@ func TestBootloader(t *testing.T) {
 		semver.NewSemVer(1, 0, 1),
 		common.ProductBitBox02Multi,
 		&communication,
+		new(sync.RWMutex),
 	)
 
 	t.Run("", func(t *testing.T) {

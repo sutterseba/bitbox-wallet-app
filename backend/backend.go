@@ -876,6 +876,7 @@ func (backend *Backend) OnDeviceUninit(f func(string)) {
 func (backend *Backend) Start() <-chan interface{} {
 	backend.usbManager = usb.NewManager(
 		backend.arguments.BitBox02DirectoryPath(),
+		&backend.updateChecker.firmwareUpgradeLock,
 		backend.environment.DeviceInfos,
 		backend.Register,
 		backend.Deregister)

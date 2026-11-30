@@ -58,7 +58,7 @@ func TestUpdateStagingDirectory(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A failed handoff permits a fresh download.
+// A failed handoff permits a fresh download. Firmware and app installs exclude each other.
 func TestAppUpdateLifecycle(t *testing.T) {
 	release := &UpdateFile{NewVersion: semver.NewSemVer(4, 53, 0)}
 	checker := &updateChecker{
@@ -76,6 +76,10 @@ func TestAppUpdateLifecycle(t *testing.T) {
 	ready := checker.set(release)
 	require.Equal(t, "ready", ready.Installation.Status)
 
+	checker.firmwareUpgradeLock.RLock()
+	blocked := checker.installUpdate(appupdate.InstallMessages{})
+	checker.firmwareUpgradeLock.RUnlock()
+	require.Equal(t, "firmware-upgrade", blocked.ErrorCode)
 	require.Equal(t, "install", checker.installUpdate(appupdate.InstallMessages{}).ErrorCode)
 	require.Nil(t, checker.prepared)
 
@@ -83,6 +87,7 @@ func TestAppUpdateLifecycle(t *testing.T) {
 	require.True(t, checker.startDownload().Success)
 	checker.downloadDone.Wait()
 	require.True(t, checker.installUpdate(appupdate.InstallMessages{}).Success)
+	require.False(t, checker.firmwareUpgradeLock.TryRLock())
 	require.Equal(t, "installing", checker.get().Installation.Status)
 	require.Equal(t, "ready", ready.Installation.Status, "previous snapshots are immutable")
 }

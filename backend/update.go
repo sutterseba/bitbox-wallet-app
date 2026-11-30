@@ -47,7 +47,9 @@ type updateChecker struct {
 	prepared        *appupdate.Download
 	operationCancel context.CancelFunc
 	downloadDone    sync.WaitGroup
-	closed          bool
+	// Each device flash holds a read lock. The app installer holds the write lock through exit.
+	firmwareUpgradeLock sync.RWMutex
+	closed              bool
 }
 
 // UpdateFile is retrieved from the server.
