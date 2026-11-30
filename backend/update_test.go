@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/appupdate"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/versioninfo"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/util/observable"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/util/observable/action"
@@ -89,14 +90,18 @@ func TestUpdateCheckerCheckAndSet(t *testing.T) {
 		require.Equal(t, state, event.Object)
 	})
 
-	t.Run("no update clears cached update", func(t *testing.T) {
+	// A successful withdrawal clears both the announcement and the artifact before it can be installed.
+	t.Run("no update clears ready artifact", func(t *testing.T) {
 		events := make(chan observable.Event, 1)
 		checker := &updateChecker{
 			check: func(context.Context, url.Values) (*UpdateFile, error) {
 				return nil, nil
 			},
-			latest:   &UpdateFile{Description: "old update"},
-			revision: 4,
+			latest:       &UpdateFile{Description: "old update"},
+			installation: &AppUpdateState{Status: "ready"},
+			prepared:     &appupdate.Download{Version: "4.53.0"},
+			install:      func(context.Context, *appupdate.Download, appupdate.InstallMessages) error { return nil },
+			revision:     4,
 		}
 		checker.Observe(func(event observable.Event) {
 			events <- event
@@ -107,6 +112,9 @@ func TestUpdateCheckerCheckAndSet(t *testing.T) {
 		state := checker.get()
 		require.Equal(t, uint64(5), state.Revision)
 		require.Nil(t, state.Update)
+		require.Nil(t, checker.prepared)
+		require.Equal(t, "available", state.Installation.Status)
+		require.Equal(t, "unavailable", checker.installUpdate(appupdate.InstallMessages{}).ErrorCode)
 		require.Equal(t, state, (<-events).Object)
 	})
 
