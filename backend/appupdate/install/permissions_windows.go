@@ -5,6 +5,7 @@ package install
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"unsafe"
@@ -67,6 +68,42 @@ func checkInstallDirectory(dir string) error {
 		return err
 	}
 	return checkProtectedPath(dir, false, nil)
+}
+
+// The signed installer writes into the existing tree with elevation.
+func checkInstallationTree(dir string) error {
+	return filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || path == dir {
+			return err
+		}
+		if strings.EqualFold(path, filepath.Join(dir, brokerStaging)) && entry.IsDir() {
+			return filepath.SkipDir // reserved from the NSIS payload and validated by the broker
+		}
+		if strings.EqualFold(path, filepath.Join(dir, walletLockName)) {
+			return nil // the broker checks this reserved file before locking it
+		}
+		if err := checkProtectedPath(path, false, nil); err != nil || entry.IsDir() {
+			return err
+		}
+		name, err := windows.UTF16PtrFromString(path)
+		if err != nil {
+			return err
+		}
+		handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+			nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = windows.CloseHandle(handle) }()
+		var file windows.ByHandleFileInformation
+		if err := windows.GetFileInformationByHandle(handle, &file); err != nil {
+			return err
+		}
+		if file.NumberOfLinks != 1 {
+			return fmt.Errorf("unexpected hard link in the installation: %s", path)
+		}
+		return nil
+	})
 }
 
 // Validate from the volume root down, so another account cannot replace a

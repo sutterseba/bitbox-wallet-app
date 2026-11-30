@@ -11,6 +11,38 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// The protected copy stays independent of the download, and the broker rejects linked paths.
+func TestCopyWindowsInstaller(t *testing.T) {
+	dir := t.TempDir()
+	const name = "BitBox-1.2.3-win64-installer.exe"
+	source := filepath.Join(dir, name)
+	target := filepath.Join(dir, "setup.exe")
+	require.NoError(t, os.WriteFile(source, []byte("original"), 0600))
+	require.NoError(t, copyWindowsInstaller(source, "1.2.3", target))
+	require.NoError(t, os.WriteFile(source, []byte("replacement"), 0600))
+	b, err := os.ReadFile(target)
+	require.NoError(t, err)
+	require.Equal(t, "original", string(b))
+
+	t.Run("directory link", func(t *testing.T) {
+		link := filepath.Join(t.TempDir(), "link")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Skipf("creating directory symlink: %v", err)
+		}
+		require.Error(t, copyWindowsInstaller(filepath.Join(link, name), "1.2.3", filepath.Join(dir, "other.exe")))
+	})
+}
+
+// Setup and the broker use the same exit codes for success, preflight failures and repair.
+func TestUpdateExitError(t *testing.T) {
+	require.NoError(t, updateExitError(0))
+	preflight := updateExitError(brokerPreflightFailed)
+	require.Error(t, preflight)
+	require.NotErrorIs(t, preflight, errInstallationMayBePartial)
+	require.ErrorIs(t, updateExitError(installerWalletRunning), errWalletRunning)
+	require.ErrorIs(t, updateExitError(0xc0000005), errInstallationMayBePartial)
+}
+
 // Wallet-created staging can be reopened. An existing directory with inherited permissions is rejected.
 func TestStagingPermissions(t *testing.T) {
 	token, err := windows.GetCurrentProcessToken().GetTokenUser()

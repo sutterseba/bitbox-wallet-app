@@ -3,14 +3,67 @@
 package install
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
 	"unsafe"
 
+	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/versioninfo"
 	"golang.org/x/sys/windows"
 )
+
+func ignoreBrokenPipe() {}
+
+func closeInheritedDescriptors() error { return nil }
+
+func detach(cmd *exec.Cmd, hideWindow bool) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
+		HideWindow: hideWindow}
+}
+
+const walletLockName = ".bitbox-wallet.lock"
+
+func lockRunningApp(executable string) (*os.File, error) {
+	dir := filepath.Dir(executable)
+	// NSIS opens the same file with no sharing for the duration of its writes.
+	lock, err := os.Open(filepath.Join(dir, walletLockName))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil // unpackaged development build
+	}
+	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+		return nil, errInstallationBusy
+	}
+	if err != nil {
+		return nil, err
+	}
+	receipt, err := os.ReadFile(filepath.Join(dir, "update-version.txt"))
+	if err != nil || strings.TrimSpace(string(receipt)) != versioninfo.Version.String() {
+		_ = lock.Close()
+		return nil, errInstallationIncomplete
+	}
+	return lock, nil
+}
+
+func validateTarget(executable string) error {
+	if windows.GetCurrentProcessToken().IsElevated() {
+		return errors.New("in-app updates require an unelevated wallet")
+	}
+	dir := filepath.Dir(executable)
+	if !strings.EqualFold(filepath.Base(executable), "BitBox.exe") {
+		return errors.New("updates require an installed BitBox.exe")
+	}
+	if _, _, err := installedBroker(dir); err != nil {
+		return err
+	}
+	return checkInstallationTree(dir)
+}
 
 func validateInstaller(path, version string) error {
 	if err := verifyInstallerSignature(path); err != nil {
@@ -141,4 +194,100 @@ func checkCachedRevocation(cert *windows.CertContext) error {
 		return errors.New("Windows has revoked or distrusted the release signing certificate")
 	}
 	return nil
+}
+
+func prepare(_ context.Context, m manifest, _ string) (func() error, func(), error) {
+	if err := validateInstaller(m.Artifact, m.Version); err != nil {
+		return nil, nil, err
+	}
+	return func() error {
+		target := filepath.Dir(m.Executable)
+		broker, _, err := installedBroker(target)
+		if err != nil {
+			return err
+		}
+		return runBroker(broker, m.Artifact, m.Version)
+	}, func() {}, nil
+}
+
+type shellExecuteInfo struct {
+	Size       uint32
+	Mask       uint32
+	Window     windows.Handle
+	Verb       *uint16
+	File       *uint16
+	Parameters *uint16
+	Directory  *uint16
+	Show       int32
+	Instance   windows.Handle
+	IDList     uintptr
+	Class      *uint16
+	ClassKey   windows.Handle
+	HotKey     uint32
+	Icon       windows.Handle
+	Process    windows.Handle
+}
+
+func runBroker(path, artifact, version string) error {
+	verb, err := windows.UTF16PtrFromString("runas")
+	if err != nil {
+		return err
+	}
+	file, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	args, err := windows.UTF16PtrFromString(windows.EscapeArg(artifact) + " " + windows.EscapeArg(version))
+	if err != nil {
+		return err
+	}
+	dir, err := windows.UTF16PtrFromString(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	info := shellExecuteInfo{Directory: dir, Mask: 0x00000040 | 0x00000100, Verb: verb, File: file, Parameters: args, Show: windows.SW_SHOWNORMAL}
+	info.Size = uint32(unsafe.Sizeof(info))
+	result, _, callErr := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW").Call(uintptr(unsafe.Pointer(&info)))
+	if result == 0 {
+		return fmt.Errorf("start installer: %w", callErr)
+	}
+	if info.Process == 0 {
+		return fmt.Errorf("%w: no broker process handle", errInstallationMayBePartial)
+	}
+	defer func() { _ = windows.CloseHandle(info.Process) }()
+	if status, err := windows.WaitForSingleObject(info.Process, windows.INFINITE); err != nil || status != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("%w: waiting for update broker (status %d, error %v)", errInstallationMayBePartial, status, err)
+	}
+	var code uint32
+	if err := windows.GetExitCodeProcess(info.Process, &code); err != nil {
+		return errors.Join(errInstallationMayBePartial, err)
+	}
+	return updateExitError(code)
+}
+
+func watchParent(pid int) (func() error, func(), error) {
+	process, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return nil, nil, err
+	}
+	return func() error {
+		status, err := windows.WaitForSingleObject(process, windows.INFINITE)
+		if err != nil {
+			return err
+		}
+		if status != windows.WAIT_OBJECT_0 {
+			return errors.New("BitBoxApp did not exit; update was not installed")
+		}
+		return nil
+	}, func() { _ = windows.CloseHandle(process) }, nil
+}
+
+func showError(message string) {
+	text, err := windows.UTF16PtrFromString(message)
+	if err != nil {
+		return
+	}
+	title, _ := windows.UTF16PtrFromString("BitBoxApp")
+	_, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW").Call(0,
+		uintptr(unsafe.Pointer(text)), uintptr(unsafe.Pointer(title)), 0x10)
 }
