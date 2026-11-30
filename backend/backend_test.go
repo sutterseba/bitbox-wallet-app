@@ -313,7 +313,7 @@ func TestIsWhitelistedSystemOpenURL(t *testing.T) {
 	}
 }
 
-type environment struct{}
+type environment struct{ appUpdate *AppUpdateConfig }
 
 func (e environment) NotifyUser(msg string) {
 }
@@ -367,6 +367,8 @@ func (e environment) BluetoothConnect(string) {}
 func (e environment) UserAgentPlatform() string {
 	return "linux"
 }
+
+func (e environment) AppUpdate() *AppUpdateConfig { return e.appUpdate }
 
 type mockTransactionsSource struct {
 }
