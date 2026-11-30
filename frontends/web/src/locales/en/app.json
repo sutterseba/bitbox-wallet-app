@@ -457,7 +457,8 @@
     "button_install": "Install firmware now",
     "progress": "Upgrading",
     "progress_install": "Installing",
-    "success": "Upgrade successful! Please replug the device. This time, do not touch the button."
+    "success": "Upgrade successful! Please replug the device. This time, do not touch the button.",
+    "updateInProgress": "Wait for the app update to finish before starting a firmware upgrade."
   },
   "button": {
     "abort": "Abort",

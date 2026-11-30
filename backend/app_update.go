@@ -153,6 +153,10 @@ func (checker *updateChecker) installUpdate(messages appupdate.InstallMessages) 
 		unlock()
 		return AppUpdateResult{Success: true}
 	}
+	if !checker.firmwareUpgradeLock.TryLock() {
+		unlock()
+		return AppUpdateResult{ErrorCode: "firmware-upgrade"}
+	}
 	prepared := checker.prepared
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -164,6 +168,7 @@ func (checker *updateChecker) installUpdate(messages appupdate.InstallMessages) 
 	unlock()
 	checker.notifyUpdate(state)
 	if err := checker.install(ctx, prepared, messages); err != nil {
+		checker.firmwareUpgradeLock.Unlock()
 		logging.Get().WithGroup("update").WithError(err).Warn("App update installation could not start")
 		unlock := checker.latestLock.Lock()
 		if checker.closed {

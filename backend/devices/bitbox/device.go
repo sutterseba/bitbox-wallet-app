@@ -94,6 +94,8 @@ type Device struct {
 	// If set, the device is in bootloader mode.
 	bootloaderStatus *BootloaderStatus
 
+	firmwareUpgradeLock *sync.RWMutex
+
 	// firmware or bootloader version.
 	version *semver.SemVer
 
@@ -129,7 +131,9 @@ func NewDevice(
 	deviceID string,
 	bootloader bool,
 	version *semver.SemVer,
-	communication CommunicationInterface) (*Device, error) {
+	communication CommunicationInterface,
+	firmwareUpgradeLock *sync.RWMutex,
+) (*Device, error) {
 	log := logging.Get().WithGroup("device").WithField("deviceID", deviceID)
 	log.WithField("version", version).Info("Plugged in device")
 
@@ -144,6 +148,8 @@ func NewDevice(
 		version:          version,
 		communication:    communication,
 		log:              log,
+
+		firmwareUpgradeLock: firmwareUpgradeLock,
 	}
 
 	if !bootloader {

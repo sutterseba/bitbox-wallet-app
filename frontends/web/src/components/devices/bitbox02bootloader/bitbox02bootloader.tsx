@@ -34,7 +34,7 @@ export const BitBox02Bootloader = ({ deviceID }: TProps) => {
   const runAction = async (action: () => Promise<bitbox02BootloaderAPI.TBootloaderResponse>) => {
     const result = await action();
     if (!result.success) {
-      setRequestError(result.errorMessage || t('genericError'));
+      setRequestError(result.errorCode === 'updateInProgress' ? t('bootloader.updateInProgress') : result.errorMessage || t('genericError'));
       return;
     }
     setRequestError(undefined);

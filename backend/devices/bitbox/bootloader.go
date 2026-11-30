@@ -9,6 +9,7 @@ import (
 	"log"
 	"math"
 
+	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/device"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/util/errp"
 )
 
@@ -107,6 +108,10 @@ func (dbb *Device) bootloaderSendBin(bin []byte) error {
 // error if the device is not in bootloader mode.
 // See https://github.com/BitBoxSwiss/mcu/releases
 func (dbb *Device) BootloaderUpgradeFirmware(signedFirmware []byte) error {
+	if !dbb.firmwareUpgradeLock.TryRLock() {
+		return device.ErrUpdateInProgress
+	}
+	defer dbb.firmwareUpgradeLock.RUnlock()
 	if dbb.bootloaderStatus == nil {
 		return errp.New("device is not in bootloader mode")
 	}

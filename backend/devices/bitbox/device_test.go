@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/bitbox/mocks"
@@ -43,7 +44,7 @@ func (s *dbbTestSuite) SetupTest() {
 	})
 	s.mockCommClosed = false
 	dbb, err := NewDevice(deviceID, false, /* bootloader */
-		lowestSupportedFirmwareVersion, s.mockCommunication)
+		lowestSupportedFirmwareVersion, s.mockCommunication, new(sync.RWMutex))
 	s.Require().NoError(err)
 	s.Require().NoError(dbb.Init(true))
 	s.dbb = dbb

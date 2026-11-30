@@ -55,8 +55,17 @@ class Bootloader extends Component {
       });
   };
 
-  upgradeFirmware = () => {
-    apiPost('devices/' + this.props.deviceID + '/bootloader/upgrade-firmware');
+  upgradeFirmware = async () => {
+    const { t } = this.props;
+    this.setState({ errMsg: null });
+    try {
+      const result = await apiPost('devices/' + this.props.deviceID + '/bootloader/upgrade-firmware');
+      if (result) {
+        this.setState({ errMsg: result.errorCode === 'updateInProgress' ? t('bootloader.updateInProgress') : result.error });
+      }
+    } catch (err) {
+      this.setState({ errMsg: typeof err === 'string' ? err : t('genericError') });
+    }
   };
 
   render() {

@@ -5,8 +5,12 @@ package device
 import (
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/device/event"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/keystore"
+	"github.com/BitBoxSwiss/bitbox-wallet-app/util/errp"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/util/observable"
 )
+
+// ErrUpdateInProgress indicates that the app installer has reserved the restart.
+const ErrUpdateInProgress errp.ErrorCode = "updateInProgress"
 
 // Interface represents a hardware wallet device.
 type Interface interface {

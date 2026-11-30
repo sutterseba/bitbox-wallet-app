@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"sync"
 	"time"
 
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/bitbox"
@@ -75,6 +76,8 @@ type Manager struct {
 	devices           map[string]device.Interface
 	bitbox02ConfigDir string // passed to each bitbox02 device during initialization
 
+	firmwareUpgradeLock *sync.RWMutex
+
 	deviceInfos  func() []DeviceInfo
 	onRegister   func(device.Interface) error
 	onUnregister func(string)
@@ -89,6 +92,7 @@ type Manager struct {
 // inserted. onUnregister is called when the device has been removed.
 func NewManager(
 	bitbox02ConfigDir string,
+	firmwareUpgradeLock *sync.RWMutex,
 	deviceInfos func() []DeviceInfo,
 	onRegister func(device.Interface) error,
 	onUnregister func(string),
@@ -102,7 +106,8 @@ func NewManager(
 		updateCh:          make(chan struct{}),
 		quitCh:            make(chan struct{}),
 
-		log: logging.Get().WithGroup("manager"),
+		firmwareUpgradeLock: firmwareUpgradeLock,
+		log:                 logging.Get().WithGroup("manager"),
 	}
 }
 
@@ -155,6 +160,7 @@ func (manager *Manager) makeBitBox(deviceInfo DeviceInfo) (*bitbox.Device, error
 			version,
 			manager.log,
 		),
+		manager.firmwareUpgradeLock,
 	)
 	if err != nil {
 		return nil, errp.WithMessage(err, "Failed to establish communication to device")
@@ -224,6 +230,7 @@ func (manager *Manager) makeBitBox02Bootloader(deviceInfo DeviceInfo) (
 		version,
 		product,
 		u2fhid.NewCommunication(hidDevice, bitbox02BootloaderCMD),
+		manager.firmwareUpgradeLock,
 	), nil
 }
 
