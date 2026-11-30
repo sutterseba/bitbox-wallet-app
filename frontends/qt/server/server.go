@@ -32,6 +32,11 @@ static char* getSaveFilename(getSaveFilenameCallback f, const char* suggestedfil
     return f(suggestedfilename);
 }
 
+typedef void (*shutdownCallback) (void);
+static void requestShutdown(shutdownCallback f) {
+    f();
+}
+
 // equivalent to C.free but suitable for releasing a memory malloc'ed
 // in a non-posix portable environment, incompatible with cgo.
 // this is especially important on windows where the standard C runtime
@@ -48,6 +53,7 @@ static void customHeapFree(cppHeapFree f, void* ptr) {
 import "C"
 
 import (
+	"context"
 	"flag"
 	"os"
 	"runtime"
@@ -55,6 +61,8 @@ import (
 	"unsafe"
 
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend"
+	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/appupdate"
+	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/appupdate/install"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/bridgecommon"
 	btctypes "github.com/BitBoxSwiss/bitbox-wallet-app/backend/coins/btc/types"
 	"github.com/BitBoxSwiss/bitbox-wallet-app/backend/devices/bitbox02/simulator"
@@ -79,6 +87,15 @@ func (communication *nativeCommunication) Respond(queryID int, response string) 
 // PushNotify implements bridge.NativeCommunication.
 func (communication *nativeCommunication) PushNotify(msg string) {
 	communication.pushNotify(msg)
+}
+
+//export lockRunningApp
+func lockRunningApp() bool {
+	if err := install.LockRunningApp(); err != nil {
+		logging.Get().WithError(err).Error("Could not lock the running installation")
+		return false
+	}
+	return true
 }
 
 //export backendCall
@@ -118,6 +135,7 @@ func serve(
 	preferredGroupSeparator *C.cchar_t,
 	preferredLocale *C.cchar_t,
 	getSaveFilenameFn C.getSaveFilenameCallback,
+	shutdownFn C.shutdownCallback,
 ) {
 	log := logging.Get().WithGroup("server")
 	log.WithField("args", os.Args).Info("Started Qt application")
@@ -169,6 +187,38 @@ func serve(
 		}
 	}
 
+	appUpdate := func() *backend.AppUpdateConfig {
+		if !install.Available() {
+			return nil
+		}
+		// Relaunch with the same wallet settings. Positional URIs are one-shot requests.
+		var restartArgs []string
+		flag.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "simulator", "simulatorPort", "gapLimitReceive", "gapLimitChange":
+				restartArgs = append(restartArgs, "--"+f.Name+"="+f.Value.String())
+			}
+		})
+		pkg := appupdate.PackageDMG
+		if runtime.GOOS == "windows" {
+			pkg = appupdate.PackageWindows
+		}
+		return &backend.AppUpdateConfig{
+			Package: pkg,
+			Install: func(ctx context.Context, download *appupdate.Download, messages appupdate.InstallMessages, testing bool) error {
+				args := restartArgs
+				if testing {
+					args = append(args, "--testnet")
+				}
+				if err := install.Start(ctx, download.Path, download.Version, args, messages); err != nil {
+					return err
+				}
+				C.requestShutdown(shutdownFn)
+				return nil
+			},
+		}
+	}
+
 	bridgecommon.Serve(
 		*testnet,
 		*useSimulator,
@@ -186,6 +236,7 @@ func serve(
 			},
 		},
 		&bridgecommon.BackendEnvironment{
+			AppUpdateFunc: appUpdate,
 			NotifyUserFunc: func(text string) {
 				cText := C.CString(text)
 				defer C.free(unsafe.Pointer(cText))
