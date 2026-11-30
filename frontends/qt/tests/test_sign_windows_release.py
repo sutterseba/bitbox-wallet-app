@@ -10,7 +10,8 @@ import unittest
 
 
 QT = Path(__file__).resolve().parents[1]
-PAYLOAD = ("BitBox.exe", "libserver.dll", "breez_sdk_spark_bindings.dll")
+PAYLOAD = ("BitBox.exe", "libserver.dll", "breez_sdk_spark_bindings.dll", "bitbox-app-update.exe")
+BROKER = "bitbox-update-broker.exe"
 PLUGINS = ("nsDialogs.dll", "StartMenu.dll", "System.dll")
 
 
@@ -48,6 +49,7 @@ class WindowsReleaseTest(unittest.TestCase):
         plugins = Path(os.environ.get("NSISDIR", "/usr/share/nsis")) / "Plugins"
         for name in PAYLOAD[1:]:
             shutil.copyfile(plugins / "amd64-unicode/System.dll", payload / name)
+        shutil.copyfile(plugins / "amd64-unicode/System.dll", fixture / BROKER)
         run_tool("osslsigncode", "sign", "-certs", cls.vendor_cert, "-key", cls.vendor_key,
                  "-in", plugins / "amd64-unicode/nsDialogs.dll", "-out", payload / "platforms/vendor.dll")
         cls.archive = shutil.make_archive(str(root / "fixture"), "gztar", fixture)
@@ -98,20 +100,22 @@ exec "$REAL_OSSLSIGNCODE" "$@"
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
 
-    # The CLI signs the release binaries and preserves a vendor DLL whose root is absent on Linux.
+    # The CLI signs the app, updater and versioned broker, preserving the existing vendor signature.
     def test_signed_release(self):
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stdout)
         calls = (self.signed / "log").read_text().splitlines()
-        self.assertCountEqual(calls, [*PAYLOAD, *PLUGINS, "uninstall.exe", "BitBox-installer.exe"])
+        self.assertCountEqual(calls, [*PAYLOAD, BROKER, *PLUGINS, "uninstall.exe", "BitBox-installer.exe"])
         self.assertEqual(calls[-2:], ["uninstall.exe", "BitBox-installer.exe"])
         extracted = self.output / "installed"
         run_tool("7z", "x", "-y", f"-o{extracted}", self.installer)
         for name in PAYLOAD:
             self.assertEqual((extracted / name).read_bytes(), (self.signed / name).read_bytes())
+        installed_broker = extracted / "bitbox-update-broker-1.2.3.0.exe"
+        self.assertEqual(installed_broker.read_bytes(), (self.signed / BROKER).read_bytes())
         for name in PLUGINS:
             self.assertEqual((extracted / "$PLUGINSDIR" / name).read_bytes(), (self.signed / name).read_bytes())
-        for name in [*PAYLOAD, *PLUGINS, "uninstall.exe"]:
+        for name in [*PAYLOAD, BROKER, *PLUGINS, "uninstall.exe"]:
             run_tool("osslsigncode", "verify", "-CAfile", self.cert, "-in", self.signed / name)
         run_tool("osslsigncode", "verify", "-CAfile", self.cert, "-in", self.installer)
         vendor = Path("platforms/vendor.dll")
@@ -157,20 +161,25 @@ exec "$REAL_OSSLSIGNCODE" "$@"
         self.assertEqual((self.signed / "log").read_text().splitlines(), ["BitBox.exe"])
         self.assertFalse(self.installer.exists())
 
-    # A missing required file aborts preflight even when the remaining payload is signable.
+    # Missing app, updater or broker files abort preflight before any signing or publication.
     def test_missing_required_file(self):
-        (self.bundle / "windows/libserver.dll").unlink()
-        result = self.package()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Missing required binary", result.stdout)
-        self.assertIn("libserver.dll", result.stdout)
-        self.assertFalse((self.signed / "log").exists())
+        for name in ("windows/libserver.dll", "windows/bitbox-app-update.exe", BROKER):
+            with self.subTest(name=name):
+                path = self.bundle / name
+                original = path.read_bytes()
+                path.unlink()
+                result = self.package()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(path.name, result.stdout)
+                self.assertFalse((self.signed / "log").exists())
+                self.assertFalse(self.installer.exists())
+                path.write_bytes(original)
 
     # Extra unsigned NSIS plug-ins must be caught in both installation and uninstallation sections.
     def test_additional_unsigned_plugin(self):
         recipe = self.bundle / "setup.nsi"
         original = recipe.read_text()
-        for section in ("Section -Main SEC0000", "Section /o -un.Main UNSEC0000"):
+        for section in ("Section -Main SEC0000", "Section -un.Main"):
             with self.subTest(section=section):
                 recipe.write_text(original.replace(section, section + "\nUserInfo::GetName"))
                 result = self.package()
@@ -188,7 +197,7 @@ exec "$REAL_OSSLSIGNCODE" "$@"
         run_tool("osslsigncode", "sign", "-certs", self.vendor_cert, "-key", self.vendor_key,
                  "-in", nsis / "Plugins/x86-unicode/UserInfo.dll", "-out", vendor_plugin)
         recipe = self.bundle / "setup.nsi"
-        section = "Section /o -un.Main UNSEC0000"
+        section = "Section -un.Main"
         recipe.write_text(f'!addplugindir /x86-unicode "{plugins}"\n' +
                           recipe.read_text().replace(section, section + "\nUserInfo::GetName"))
         result = self.package()
@@ -197,10 +206,10 @@ exec "$REAL_OSSLSIGNCODE" "$@"
         run_tool("7z", "x", "-y", f"-o{extracted}", self.signed / "uninstall.exe", "$PLUGINSDIR/UserInfo.dll")
         self.assertEqual((extracted / "$PLUGINSDIR/UserInfo.dll").read_bytes(), vendor_plugin.read_bytes())
 
-    # Failure at either final signing stage preserves a previously published installer.
+    # Failure signing the broker, uninstaller or installer preserves a previously published release.
     def test_signer_failure(self):
         self.installer.write_bytes(b"previous release")
-        for name in ("uninstall.exe", "BitBox-installer.exe"):
+        for name in (BROKER, "uninstall.exe", "BitBox-installer.exe"):
             with self.subTest(name=name):
                 result = self.package(fail_signing=name)
                 self.assertNotEqual(result.returncode, 0)

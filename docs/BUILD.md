@@ -133,6 +133,15 @@ can extract a signature from a DLL or EXE in the archive, the script skips signi
 NSIS compresses the `windows/` directory into the installer, preserving the embedded signatures.
 If NSIS is installed outside `/usr/share/nsis`, set `NSISDIR` to the directory containing `Plugins/`.
 
+The release script also signs and packages `bitbox-update-broker.exe` with the
+Shift Crypto AG release certificate. Windows shows this executable's publisher
+in the UAC prompt for in-app updates.
+
+The wallet and broker pin the release certificate's SHA-256 SubjectPublicKeyInfo in
+`verifyInstallerSignature`. To rotate keys, ship a transition release signed with the
+current key that accepts both pins. Sign subsequent releases with the new key and
+remove the old pin. Users who skip the transition can update manually.
+
 ## Android
 
 ### Build
