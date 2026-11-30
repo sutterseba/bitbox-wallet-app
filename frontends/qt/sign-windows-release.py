@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 
-APP_BINARIES = ("BitBox.exe", "libserver.dll", "breez_sdk_spark_bindings.dll")
+APP_BINARIES = ("BitBox.exe", "libserver.dll", "breez_sdk_spark_bindings.dll", "bitbox-app-update.exe")
 NSIS_PLUGINS = ("nsDialogs.dll", "StartMenu.dll", "System.dll")
 
 
@@ -123,6 +123,10 @@ def package(signer):
         payload = work / "windows"
         shutil.copytree(bundle / "windows", payload)
         unsigned = unsigned_payload(payload)
+        broker = work / "bitbox-update-broker.exe"
+        shutil.copyfile(bundle / broker.name, broker)
+        if not has_embedded_signature(broker):
+            unsigned.append(broker)
 
         nsis = Path(os.environ.get("NSISDIR", "/usr/share/nsis"))
         signed_plugins = work / "signed-plugins"
@@ -140,7 +144,8 @@ def package(signer):
         (work / "sign-file").symlink_to(signer)
         hook = 'python3 sign-windows-release.py ./sign-file --uninstaller "%1"'
         subprocess.run([
-            "makensis", f"-DVERSION={version}.0", "-DBINDIR=windows", "-DICONFILE=icon.ico",
+            "makensis", f"-DVERSION={version}.0", f"-DAPP_VERSION={version}",
+            "-DBINDIR=windows", f"-DBROKERFILE={broker.name}", "-DICONFILE=icon.ico",
             '-X!addplugindir /x86-unicode "signed-plugins"',
             f"-X!uninstfinalize '{hook}' = 0", "setup.nsi",
         ], cwd=work, check=True)
