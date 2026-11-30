@@ -3,6 +3,7 @@
 package install
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -43,4 +44,20 @@ func TestUpdatePermissions(t *testing.T) {
 		err = checkUpdatePermissions(sd, tc.ancestor, nil)
 		require.Equal(t, tc.allowed, err == nil, "%s: %v", tc.name, err)
 	}
+}
+
+// The unsigned test executable must fail native Authenticode verification.
+func TestInstallerSignatureRejectsUnsigned(t *testing.T) {
+	path, err := os.Executable()
+	require.NoError(t, err)
+	require.Error(t, verifyInstallerSignature(path))
+}
+
+// An official release exercises Authenticode validation and the pinned release key together.
+func TestReleaseInstaller(t *testing.T) {
+	path := os.Getenv("BITBOX_UPDATE_TEST_INSTALLER")
+	if path == "" {
+		t.Skip("set BITBOX_UPDATE_TEST_INSTALLER to an official release installer")
+	}
+	require.NoError(t, verifyInstallerSignature(path))
 }
