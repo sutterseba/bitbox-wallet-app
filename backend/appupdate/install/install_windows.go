@@ -162,8 +162,6 @@ func verifyInstallerSignature(path string) error {
 	if err != nil {
 		return fmt.Errorf("read installer signer: %w", err)
 	}
-	// SHA-256 of the Authenticode signer's SubjectPublicKeyInfo from the signed v4.52.0 release.
-	const releaseKey = "e2663b13f1395d0c9ec1e987f20d4e626f4716a78f652a6466f36a381843826f"
 	if fmt.Sprintf("%x", sha256.Sum256(cert.RawSubjectPublicKeyInfo)) != releaseKey {
 		return errors.New("installer is not signed with the BitBoxApp release key")
 	}

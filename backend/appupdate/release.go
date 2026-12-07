@@ -14,10 +14,7 @@ import (
 	"github.com/BitBoxSwiss/bitbox02-api-go/util/semver"
 )
 
-const (
-	releaseDownloads = "https://github.com/BitBoxSwiss/bitbox-wallet-app/releases/download/v"
-	maxArtifactSize  = 1 << 30
-)
+const maxArtifactSize = 1 << 30
 
 // Package identifies the native desktop installer format.
 type Package string

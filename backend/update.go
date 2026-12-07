@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	updateFileURL       = "https://bitboxapp.shiftcrypto.io/desktop.json"
+	updateFileURL       = appupdate.UpdateURL
 	updateCheckInterval = time.Hour
 )
 

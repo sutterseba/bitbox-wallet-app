@@ -286,7 +286,7 @@ jobs:
   windows:
     runs-on: windows-2022
     outputs:
-      artifact-url: ${{ steps.upload.outputs.artifact-url }}
+      artifact-url: ${{ steps.upload-update-test.outputs.artifact-url || steps.upload.outputs.artifact-url }}
     defaults:
       run:
         shell: bash
@@ -326,15 +326,31 @@ jobs:
         run: |
           mklink /J "C:\Program Files\Microsoft Visual Studio\2022\Community" "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
       - name: Build Windows app
+        if: github.ref != 'refs/heads/test/windows-in-app-update'
         run: |
           make qt-windows WINDOWS_INSTALLER=1
+      - name: Build signed Windows update test kit
+        if: github.ref == 'refs/heads/test/windows-in-app-update'
+        shell: pwsh
+        run: ./scripts/windows-update-test/build.ps1 -OutputDirectory "$env:RUNNER_TEMP/windows-update-test-kit"
+      - name: Upload Windows update test kit
+        if: github.ref == 'refs/heads/test/windows-in-app-update'
+        id: upload-update-test
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/windows-update-test-kit/*
+          name: BitBoxApp-windows-update-test-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload Windows release archive
+        if: github.ref != 'refs/heads/test/windows-in-app-update'
         uses: actions/upload-artifact@v7
         with:
           path: frontends/qt/build/BitBox-*-win64-build.tar.gz
           archive: false
           if-no-files-found: error
       - name: Upload Installer
+        if: github.ref != 'refs/heads/test/windows-in-app-update'
         id: upload
         uses: actions/upload-artifact@v7
         with:
