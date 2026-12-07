@@ -331,6 +331,7 @@ jobs:
           make qt-windows WINDOWS_INSTALLER=1
       - name: Build signed Windows update test kit
         if: github.ref == 'refs/heads/test/windows-in-app-update'
+        timeout-minutes: 25
         shell: pwsh
         run: ./scripts/windows-update-test/build.ps1 -OutputDirectory "$env:RUNNER_TEMP/windows-update-test-kit"
       - name: Upload Windows update test kit
